@@ -9,6 +9,7 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -40,24 +41,22 @@ def cleanup_stale_temp_dirs() -> int:
     return removed
 
 
-def check_environment() -> dict[str, Any]:
-    """Check prerequisites only; never download a model during a health check."""
+def check_media_environment() -> list[str]:
     cleanup_stale_temp_dirs()
     missing: list[str] = []
     if not shutil.which("ffmpeg"):
         missing.append("ffmpeg")
-    if importlib.util.find_spec("faster_whisper") is None:
-        missing.append("faster-whisper (install .[local-asr])")
     if shutil.disk_usage(tempfile.gettempdir()).free < MIN_FREE_BYTES:
         missing.append("at least 1.5 GB temporary disk space")
+    return missing
+
+
+def check_environment() -> dict[str, Any]:
+    """Check prerequisites only; never download a model during a health check."""
+    missing = check_media_environment()
+    if importlib.util.find_spec("faster_whisper") is None:
+        missing.append("faster-whisper (install .[local-asr])")
     return {"ready": not missing, **({"missing": missing} if missing else {})}
-
-
-def _failed(status: str, error: str = "") -> dict[str, str]:
-    result = {"transcript": "", "transcript_source": "local_whisper", "transcript_status": status}
-    if error:
-        result["transcript_error"] = error[:180]
-    return result
 
 
 def _sample_rate() -> str:
@@ -146,10 +145,29 @@ def transcribe(item: dict[str, Any], context: dict[str, Any]) -> dict[str, str]:
     readiness = check_environment()
     if not readiness["ready"]:
         raise ValueError(f"local Whisper transcription is not ready: {', '.join(readiness['missing'])}")
+    model_name = str(context.get("model") or "small").strip() or "small"
+
+    def decode(path: Path) -> str:
+        model = _load_model(model_name)
+        segments, _ = model.transcribe(str(path), vad_filter=True, task="transcribe")
+        return "\n".join(segment.text.strip() for segment in segments if segment.text.strip()).strip()
+
+    return transcribe_media(item, context, "local_whisper", _sample_rate(), decode)
+
+
+def transcribe_media(
+    item: dict[str, Any], context: dict[str, Any], source: str, rate: str, decode: Callable[[Path], str]
+) -> dict[str, str]:
+    """Share download limits, URL fallback and temporary file cleanup across local engines."""
+    def _failed(status: str, error: str = "") -> dict[str, str]:
+        result = {"transcript": "", "transcript_source": source, "transcript_status": status}
+        if error:
+            result["transcript_error"] = error[:180]
+        return result
+
     candidates = _candidate_urls(item)
     if not candidates:
         return _failed("unavailable")
-    model_name = str(context.get("model") or "small").strip() or "small"
     options = context.get("options") if isinstance(context.get("options"), dict) else {}
     max_media_bytes = int(options.get("max_media_bytes", MAX_MEDIA_BYTES))
     if max_media_bytes <= 0:
@@ -161,7 +179,6 @@ def transcribe(item: dict[str, Any], context: dict[str, Any]) -> dict[str, str]:
         with tempfile.TemporaryDirectory(prefix=TEMP_PREFIX) as temp_dir:
             root = Path(temp_dir)
             audio_path = root / "audio.wav"
-            rate = _sample_rate()
             extracted_ok = False
             for idx, url in enumerate(candidates):
                 media_path = root / f"source-{idx}{_suffix_for_url(url)}"
@@ -185,13 +202,11 @@ def transcribe(item: dict[str, Any], context: dict[str, Any]) -> dict[str, str]:
                 break
             if not extracted_ok:
                 return _failed(last, last_error)
-            model = _load_model(model_name)
-            segments, _ = model.transcribe(str(audio_path), vad_filter=True, task="transcribe")
-            transcript = "\n".join(segment.text.strip() for segment in segments if segment.text.strip()).strip()
+            transcript = decode(audio_path)
             if transcript:
                 return {
                     "transcript": transcript,
-                    "transcript_source": "local_whisper",
+                    "transcript_source": source,
                     "transcript_status": "success",
                 }
             return _failed("unavailable", "no_speech")

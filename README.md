@@ -6,7 +6,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/downloads/)
 
-不用复制 Cookie，也不用理解内部处理步骤。首次 `setup` 会明确让你选择：**推荐 SiliconFlow 云端转录**（抖音 CDN 真实可用）、可选百炼 URL-ASR、本地 Whisper，或暂不转录。
+不用复制 Cookie，也不用理解内部处理步骤。首次 `setup` 会明确让你选择：**推荐 SiliconFlow 云端转录**（抖音 CDN 真实可用）、可选百炼 URL-ASR、本地 Whisper、本地 SenseVoice，或暂不转录。
 
 ## 最短使用路径
 
@@ -82,9 +82,10 @@ Obsidian 初始化会做一次临时写入检查，并提供“收藏/喜欢”�
 |------|------|------|
 | **SiliconFlow SenseVoice（默认推荐）** | 抖音 CDN 口播 | `SILICONFLOW_API_KEY` |
 | 百炼 qwen3-asr-flash（可选） | 可公网直链的音频；**抖音 douyinvod 服务端常拉不到** | `DASHSCOPE_API_KEY` |
+| 本地 SenseVoice | 本机 CPU 转录，自动检测语言 | 无 API Key |
 | 本地 Whisper | 无云费用、本机算力 | 无 API Key |
 
-抖音播放地址带防盗链：本机下载必须带 `Referer: https://www.douyin.com/`。SiliconFlow / 本地 Whisper 路径已处理；百炼 URL 模式把 URL 交给阿里云服务器去拉，对抖音 CDN **结构性失败**，因此不再作为默认推荐。
+抖音播放地址带防盗链：本机下载必须带 `Referer: https://www.douyin.com/`。SiliconFlow / 本地 Whisper / 本地 SenseVoice 路径已处理；百炼 URL 模式把 URL 交给阿里云服务器去拉，对抖音 CDN **结构性失败**，因此不再作为默认推荐。
 
 `setup --transcription cloud` 在 2.2+ 映射到 **siliconflow**（不再等于 bailian）。
 
@@ -125,7 +126,7 @@ python -m playwright install chromium
 `setup` 做四件事：
 
 1. 询问 Markdown 或 Obsidian 知识库目录；
-2. 让你明确选择百炼云端、本地 Whisper 或暂不转录；
+2. 让你明确选择百炼云端、本地 Whisper、本地 SenseVoice 或暂不转录；
 3. 在系统应用配置目录生成安全的配置；
 4. 打开抖音官方页面完成登录。
 
@@ -213,7 +214,7 @@ douyin-favorites-knowledge sync --source like
 
 两类来源有独立的防重键和 Markdown 文件名，防止历史上“收藏与喜欢混成同一增量状态”的漏采事故。
 
-用户明确说“转录我的喜欢”或“给喜欢列表出日报”时，使用同一套已选择的百炼或本地 Whisper 转录能力：
+用户明确说“转录我的喜欢”或“给喜欢列表出日报”时，使用同一套已选择的转录方案：
 
 ```bash
 douyin-favorites-knowledge daily --source like --no-login-prompt
@@ -223,12 +224,13 @@ douyin-favorites-knowledge daily --source like --no-login-prompt
 
 ## 视频转录与费用
 
-首次 `setup` 必须明确选择一种方案。它会先进行不读取密钥、不下载模型、不产生费用的本机能力检测，再展示建议；非交互环境使用 `--transcription siliconflow|bailian|local|none`（`cloud` = siliconflow）。检测到 Key 也不会自动开启付费转录。
+首次 `setup` 必须明确选择一种方案。它会先进行不读取密钥、不下载模型、不产生费用的本机能力检测，再展示建议；非交互环境使用 `--transcription siliconflow|bailian|local|sensevoice|none`（`cloud` = siliconflow）。检测到 Key 也不会自动开启付费转录。
 
 | 方案 | 适合谁 | 首次要求 | 费用 |
 |---|---|---|---|
 | **`siliconflow`（推荐，`cloud` 别名）** | 抖音 CDN 口播全文 | `SILICONFLOW_API_KEY`；建议有 `ffmpeg` | 截至 2026-08-05 官方价 `SenseVoiceSmall`=**免费**；以 [价格页](https://siliconflow.cn/pricing)/账单为准 |
 | `bailian`（可选） | 可公网直链的音频；**抖音 douyinvod 常失败** | `DASHSCOPE_API_KEY` + `.[bailian-asr]` | 按音频秒数计费 |
+| `sensevoice` | 在本机识别普通话、粤语、英语、日语或韩语 | `ffmpeg`、`.[sensevoice]`、模型缓存 | 无 API 费用 |
 | `local` | 不希望使用云端 API | `ffmpeg`、`faster-whisper`、约 500 MB 模型 | 无 API 费用 |
 | `none` | 只需要收藏描述与链接 | 无 | 无 |
 
@@ -310,6 +312,20 @@ douyin-favorites-knowledge check-config
 
 
 
+### 本地 SenseVoice
+
+如果希望音频留在本机，可以用 [FunASR](https://github.com/modelscope/FunASR) 在 CPU 上运行 SenseVoiceSmall。安装 `ffmpeg` 后，在仓库根目录执行以下命令。
+
+```bash
+python -m pip install '.[sensevoice]'
+douyin-favorites-knowledge setup --transcription sensevoice
+douyin-favorites-knowledge check-config
+```
+
+已有配置时，先备份配置，再在 `transcription` 中设置 `provider` 为 `local_sensevoice`、`model` 为 `iic/SenseVoiceSmall`，保持 `enabled` 为 `true` 和 `mode` 为 `full`。原有 `local` 仍选择 Whisper。
+
+检查配置不会加载模型。首次转录需要联网下载 SenseVoiceSmall 和 FSMN-VAD 并缓存，后续可复用。采集和下载已授权的视频仍需联网。程序从临时视频提取 16 kHz 单声道音频，按语音段识别，完成后清理临时文件。模型加载失败会中止本次同步，不会改用云端转录。
+
 ### 本地 Whisper
 
 选 `local` 后，程序才会在第一次同步时允许下载 `small` 模型（约 500 MB，实际大小随上游版本变化）。先安装运行时：
@@ -362,7 +378,7 @@ douyin-favorites-knowledge logout
 | 想更换知识库目录 | 运行 `douyin-favorites-knowledge setup --force` |
 | 每晚任务因登录失效失败 | 运行 `douyin-favorites-knowledge login`，下次 23:00 自动恢复 |
 | 百炼未就绪 | 设置 `DASHSCOPE_API_KEY`，安装 `python -m pip install '.[bailian-asr]'`，再运行 `check-config` |
-| 本地转录未就绪 | 安装 `.[local-asr]`、`ffmpeg`，并留出至少 1.5 GB 临时空间 |
+| 本地转录未就绪 | 按所选引擎安装 `.[local-asr]` 或 `.[sensevoice]`，安装 `ffmpeg` 并留出至少 1.5 GB 临时空间 |
 
 仍无法判断时，保留执行命令、`check-config` 输出和脱敏后的 `ERROR:` 文本。不要提交浏览器 profile、Cookie 或密钥文件。
 
@@ -384,7 +400,7 @@ douyin-favorites-knowledge logout
 
 | 阶段 | 可选来源 |
 |---|---|
-| 转录 | 内置百炼、内置本地 Whisper 或自定义 adapter |
+| 转录 | SiliconFlow、百炼、本地 Whisper、本地 SenseVoice 或自定义 adapter |
 | 分析 | 本地模型、MiniMax 或其他 adapter |
 | 通知 | 飞书或其他 adapter |
 

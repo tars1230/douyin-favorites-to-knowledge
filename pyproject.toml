@@ -17,6 +17,7 @@ dependencies = [
 
 [project.optional-dependencies]
 bailian-asr = ["dashscope>=1.26,<2"]
+sensevoice = ["funasr", "torch", "torchaudio"]
 local-asr = ["faster-whisper>=1.1,<2"]
 
 [project.scripts]

@@ -1,7 +1,7 @@
 ---
 name: douyin-favorites-to-knowledge
 version: 2.3.6
-description: 将用户已授权账号中的抖音视频收藏或用户明确指定的喜欢列表配置并同步到本地 Markdown 或 Obsidian 知识库；默认收藏，只有用户明确说喜欢/点赞才切换来源。首次明确选择推荐的 SiliconFlow转录、本地 Whisper 或不转录。不得绕过登录、访问他人账号或泄露 Cookie 与私密数据。
+description: 将用户已授权账号中的抖音视频收藏或用户明确指定的喜欢列表配置并同步到本地 Markdown 或 Obsidian 知识库；默认收藏，只有用户明确说喜欢/点赞才切换来源。首次明确选择推荐的 SiliconFlow转录、本地 Whisper、本地 SenseVoice 或不转录。不得绕过登录、访问他人账号或泄露 Cookie 与私密数据。
 ---
 
 # 抖音视频收藏转本地知识库
@@ -34,7 +34,7 @@ Gitee 不可用时再使用源码仓库 `https://github.com/tars1230/douyin-favo
 douyin-favorites-knowledge setup
 ```
 
-让用户选择 Markdown 或 Obsidian 知识库目录，再让用户选择转录方案。推荐 SiliconFlow云端；本地 Whisper 只有用户愿意下载模型、承担本机资源时才选；`none` 只保存描述与链接。不要要求用户复制 Cookie。默认来源是收藏；仅当用户明确说“喜欢”或“点赞”时，向 `login`/`sync` 传 `--source like`。
+让用户选择 Markdown 或 Obsidian 知识库目录，再让用户选择转录方案。推荐 SiliconFlow云端；本地 Whisper 和本地 SenseVoice 只有用户愿意下载模型、承担本机资源时才选；`none` 只保存描述与链接。不要要求用户复制 Cookie。默认来源是收藏；仅当用户明确说“喜欢”或“点赞”时，向 `login`/`sync` 传 `--source like`。
 
 用户明确选择 Obsidian 时，在已有 setup 后执行：
 
@@ -106,7 +106,9 @@ douyin-favorites-knowledge daily --source collection --no-login-prompt
 
 笔记必须写清 `transcript_source` 与 `transcript_status`；未转录时必须说明原始 Description 不是逐字稿。
 
-用户明确要求“本地免费转写”时，使用内置 `local_whisper`：先安装 `python -m pip install '.[local-asr]'` 与 `ffmpeg`，再 `setup --transcription local`。首次同步才下载 `small` 模型（约 500 MB），并要求至少 1.5 GB 临时空间。视频和音频只在系统临时目录存在，完成后删除；下次运行会回收超过 24 小时的异常残留。默认单视频下载上限 512 MB，模型缓存保留供复用。失败、过大或预算超限的条目不入库且下次自动重试。它没有 API 费用，但会使用本机 CPU、磁盘和电力；未满足前置条件时，`check-config` 必须报缺项，不能静默降级或下载。
+用户选择本地 SenseVoice 时，安装 `ffmpeg` 和 `python -m pip install '.[sensevoice]'`，运行 `setup --transcription sensevoice` 和 `check-config`。内置 `local_sensevoice` 首次转录会下载 SenseVoiceSmall 和 FSMN-VAD，使用本机 CPU 识别。模型加载失败时报告错误，不得切换云端。
+
+用户选择本地 Whisper 时，使用内置 `local_whisper`：先安装 `python -m pip install '.[local-asr]'` 与 `ffmpeg`，再 `setup --transcription local`。首次同步才下载 `small` 模型（约 500 MB），并要求至少 1.5 GB 临时空间。视频和音频只在系统临时目录存在，完成后删除；下次运行会回收超过 24 小时的异常残留。默认单视频下载上限 512 MB，模型缓存保留供复用。失败、过大或预算超限的条目不入库且下次自动重试。它没有 API 费用，但会使用本机 CPU、磁盘和电力；未满足前置条件时，`check-config` 必须报缺项，不能静默降级或下载。
 
 ## 故障处理
 
