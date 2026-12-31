@@ -10,6 +10,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
+from . import local_sensevoice
 from .adapters import load_adapter
 from .bailian import check_environment as check_bailian_environment
 from .bailian import transcribe as transcribe_with_bailian
@@ -53,10 +54,10 @@ def parser() -> argparse.ArgumentParser:
     transcription = setup.add_mutually_exclusive_group()
     transcription.add_argument(
         "--transcription",
-        choices=("siliconflow", "cloud", "bailian", "local", "none"),
+        choices=("siliconflow", "cloud", "bailian", "local", "sensevoice", "none"),
         help=(
             "非交互时明确选择：siliconflow（推荐，抖音 CDN 主路径）、"
-            "bailian（URL-ASR，对 douyinvod 常失败）、local（本地 Whisper）或 none；"
+            "bailian（URL-ASR，对 douyinvod 常失败）、local（本地 Whisper）、sensevoice（本地 SenseVoice）或 none；"
             "cloud 现为 siliconflow 别名（旧文档里 cloud=百炼已废弃）"
         ),
     )
@@ -179,6 +180,8 @@ def _config_summary(config: Config) -> dict:
         }
     if config.transcription.enabled and config.transcription.provider == "local_whisper":
         readiness = check_local_whisper_environment()
+    if config.transcription.enabled and config.transcription.provider == "local_sensevoice":
+        readiness = local_sensevoice.check_environment()
     return {
         "status": "valid" if readiness is None else ("ready" if readiness["ready"] else "action_required"),
         "schema_version": config.raw["schema_version"],
@@ -204,6 +207,8 @@ def _transcription_next_step(transcription: str) -> str | None:
         readiness = check_bailian_environment()
         if not readiness["ready"]:
             return "百炼转录尚未就绪：设置 DASHSCOPE_API_KEY，并运行 python -m pip install '.[bailian-asr]'，然后执行 check-config。注意：抖音 CDN 上百炼 URL-ASR 常失败，优先 SiliconFlow（注册：https://cloud.siliconflow.cn/i/1srulim9）。"
+    if transcription == "sensevoice" and not local_sensevoice.check_environment()["ready"]:
+        return "安装 ffmpeg 与 python -m pip install '.[sensevoice]'，再执行 check-config。首次转录会下载模型。"
     if transcription == "local":
         readiness = check_local_whisper_environment()
         if not readiness["ready"]:
@@ -218,12 +223,14 @@ def _config_payload(config_path: Path, knowledge_dir: Path, transcription: str) 
         "siliconflow": "siliconflow",
         "bailian": "bailian",
         "local": "local_whisper",
+        "sensevoice": "local_sensevoice",
         "none": "none",
     }[transcription]
     model = {
         "siliconflow": "FunAudioLLM/SenseVoiceSmall",
         "bailian": "qwen3-asr-flash",
         "local": "small",
+        "sensevoice": local_sensevoice.DEFAULT_MODEL,
         "none": "",
     }[transcription]
     if provider == "bailian":
@@ -231,7 +238,7 @@ def _config_payload(config_path: Path, knowledge_dir: Path, transcription: str) 
             "max_daily_audio_seconds": DEFAULT_MAX_DAILY_AUDIO_SECONDS,
             "max_daily_items": DEFAULT_MAX_DAILY_ITEMS,
         }
-    elif provider in {"siliconflow", "local_whisper"}:
+    elif provider in {"siliconflow", "local_whisper", "local_sensevoice"}:
         options: dict[str, Any] = {"max_media_bytes": 512 * 1024 * 1024}
         if provider == "siliconflow":
             options["vision"] = {
@@ -279,13 +286,14 @@ def _choose_transcription(args: argparse.Namespace) -> str:
         "  2. 百炼 URL-ASR（可选，需 DASHSCOPE_API_KEY；抖音 douyinvod 服务端常拉不到）\n"
         "  3. 本地 Whisper（无 API 费用；首次约下载 500 MB 模型，需要 ffmpeg）\n"
         "  4. 暂不转录（只保存标题、描述与链接）\n"
-        "选择 [1/2/3/4，默认 1]: "
+        "  5. 本地 SenseVoice（CPU，无需 API Key，首次转录下载识别和语音分段模型）\n"
+        "选择 [1/2/3/4/5，默认 1]: "
     )
     try:
         answer = input(prompt).strip().lower()
     except EOFError as exc:
         raise ValueError(
-            "非交互安装请明确使用 setup --transcription siliconflow|bailian|local|none"
+            "非交互安装请明确使用 setup --transcription siliconflow|bailian|local|sensevoice|none"
         ) from exc
     choices = {
         "": "siliconflow",
@@ -297,10 +305,12 @@ def _choose_transcription(args: argparse.Namespace) -> str:
         "3": "local",
         "local": "local",
         "4": "none",
+        "5": "sensevoice",
+        "sensevoice": "sensevoice",
         "none": "none",
     }
     if answer not in choices:
-        raise ValueError("转录方案只能选择 1/2/3/4 或 siliconflow|bailian|local|none")
+        raise ValueError("转录方案只能选择 1/2/3/4/5 或 siliconflow|bailian|local|sensevoice|none")
     return choices[answer]
 
 
@@ -326,6 +336,7 @@ def _setup(args: argparse.Namespace) -> int:
     transcription = {
         "bailian": "bailian",
         "local_whisper": "local",
+        "local_sensevoice": "sensevoice",
         "none": "none",
     }.get(config.transcription.provider, config.transcription.provider)
 
@@ -510,6 +521,8 @@ def _apply_configured_stages(raw_items: list[dict], config: Config) -> list[dict
                 enriched.append(item)
                 _finish_bailian_budget(config, reservation_id, item.get("transcript_status") == "success")
             raw_items = enriched
+        elif stage.name == "transcription" and stage.provider == "local_sensevoice":
+            raw_items = _apply_enricher(raw_items, "", stage.context(config.mode), local_sensevoice.transcribe)
         elif stage.name == "transcription" and stage.provider == "local_whisper":
             readiness = check_local_whisper_environment()
             if not readiness["ready"]:

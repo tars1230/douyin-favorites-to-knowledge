@@ -6,6 +6,7 @@ import shutil
 import subprocess
 from typing import Any
 
+from . import local_sensevoice
 from .bailian import check_environment as check_bailian
 from .local_whisper import check_environment as check_local_whisper
 from .siliconflow import check_environment as check_siliconflow
@@ -30,6 +31,7 @@ def discover() -> dict[str, Any]:
     silicon = check_siliconflow()
     bailian = check_bailian()
     local = check_local_whisper()
+    sensevoice = local_sensevoice.check_environment()
     if silicon["ready"]:
         recommended = "siliconflow"
     elif bailian["ready"]:
@@ -52,6 +54,10 @@ def discover() -> dict[str, Any]:
         "local_whisper": {
             "state": "ready" if local["ready"] else "action_required",
             **({"missing": local["missing"]} if not local["ready"] else {}),
+        },
+        "local_sensevoice": {
+            "state": "ready" if sensevoice["ready"] else "action_required",
+            **({"missing": sensevoice["missing"]} if not sensevoice["ready"] else {}),
         },
         "minimax": _minimax_status(),
         "recommended": recommended,

@@ -43,7 +43,8 @@
       "required": ["enabled", "provider", "model"],
       "properties": {
         "enabled": {"const": true},
-        "provider": {"enum": ["bailian", "local_whisper"]},
+        "provider": {"enum": ["bailian", "local_whisper", "local_sensevoice"]},
+        "options": {"type": "object"},
         "model": {"type": "string", "minLength": 1}
       }
     },
